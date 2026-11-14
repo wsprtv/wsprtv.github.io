@@ -1202,8 +1202,8 @@ function categorizeSpots() {
       dist -= spot.grid.length < 6 ? 125 : 5.2;
       dist -= last_attached_spot.grid.length < 6 ? 125 : 5.2;
       const delta_ts = Math.max(1, (spot.ts - last_attached_spot.ts) / 1000);
-      if (dist > 300 * delta_ts / 3600) {
-        // Spot is too far from previous marker to be feasible (over 300 km/h
+      if (dist > 340 * delta_ts / 3600) {
+        // Spot is too far from previous marker to be feasible (over 340 km/h
         // speed needed to connect).
         if (debug > 0) console.log('Unattaching an impossible spot');
         spot.is_unattached = true;
