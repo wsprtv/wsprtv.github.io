@@ -3573,14 +3573,16 @@ class LibreMap {
         f.properties.is_last * 2000000 +
         f.properties.is_first * 1000000;
 
-    this.map.addSource('markers', {      type: 'geojson',
+    this.map.addSource('markers', {
+      type: 'geojson',
       data: {
         type: 'FeatureCollection',
         features: spots.map((s, i) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
           properties: { i, ...s, is_latest_gps: s === latest_gps_spot,
-            is_first: s == first_attached_spot,            is_last: s == last_attached_spot,
+            is_first: s == first_attached_spot,
+            is_last: s == last_attached_spot,
             is_highlighted: s == highlighted_spot,
             fill: s == highlighted_spot ? '#ffdd03' :
                 (s == last_attached_spot ? 'red' :
@@ -3603,14 +3605,20 @@ class LibreMap {
           ['any',
             ['!=', ['coalesce', ['get', 'is_unattached'], false], true],
             ['==', ['get', 'is_latest_gps'], true]] :
-          ['all'],      paint: {
-        'circle-radius': ['case', ['==', ['get', 'is_latest_gps'], true], 10, ['get', 'radius']],
+          ['all'],
+      paint: {
+        'circle-radius': ['case',
+          ['==', ['get', 'is_latest_gps'], true], 10,
+          ['get', 'radius']],
         'circle-color': ['case',
           ['==', ['get', 'is_highlighted'], true], '#ffdd03',
           ['==', ['get', 'is_latest_gps'], true], '#e53935',
           ['get', 'fill']],
-        'circle-stroke-width': ['case', ['==', ['get', 'is_latest_gps'], true], 3, 1],
-        'circle-stroke-color': ['case', ['==', ['get', 'is_latest_gps'], true], '#fff', '#000']      }
+        'circle-stroke-width': ['case',
+          ['==', ['get', 'is_latest_gps'], true], 3, 1],
+        'circle-stroke-color': ['case',
+          ['==', ['get', 'is_latest_gps'], true], '#fff', '#000']
+      }
     });
 
     if (!this.added_marker_listeners) {
