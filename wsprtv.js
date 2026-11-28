@@ -1239,6 +1239,28 @@ function categorizeSpots() {
   }
 }
 
+// Returns the newest valid full-resolution GPS position, even when the
+// historical track plausibility filter has marked that spot unattached.
+function getLatestValidGpsSpot() {
+  let latest_spot = null;
+  let latest_ts = -Infinity;
+  for (const spot of spots) {
+    if (spot.is_invalid_gps) continue;
+    if (typeof spot.grid != 'string' || spot.grid.length != 6) continue;
+    if (!Number.isFinite(spot.lat) || !Number.isFinite(spot.lon) ||
+        spot.lat < -90 || spot.lat > 90 ||
+        spot.lon < -180 || spot.lon > 180) continue;
+    const ts = (spot.ts instanceof Date) ? spot.ts.getTime() :
+        (typeof spot.ts == 'number' ? spot.ts : Date.parse(spot.ts));
+    if (!Number.isFinite(ts)) continue;
+    if (ts >= latest_ts) {
+      latest_ts = ts;
+      latest_spot = spot;
+    }
+  }
+  return latest_spot;
+}
+
 // Value formatting
 
 function formatDuration(ts1, ts2) {
@@ -1618,32 +1640,32 @@ function displayTrack() {
           ((num_unattached_spots > 1) ? 's' : '');
     }
     if ('altitude' in last_attached_spot) {
-      synopsis.innerHTML += '<br>Last altitude: <b>' +
+      synopsis.innerHTML += '<br>Track altitude: <b>' +
           createToggleUnitsLink(formatAltitude(
               [last_attached_spot.altitude,
                getAltitudePrecision(last_attached_spot)])) +
           '</b>';
     }
     if ('speed' in last_attached_spot) {
-      synopsis.innerHTML += '<br>Last speed: <b>' +
+      synopsis.innerHTML += '<br>Track speed: <b>' +
           createToggleUnitsLink(formatSpeed(
               [last_attached_spot.speed,
                getSpeedPrecision(last_attached_spot)])) + '</b>';
     }
     if ('temp' in last_attached_spot) {
-      synopsis.innerHTML += '<br>Last temp: <b>' +
+      synopsis.innerHTML += '<br>Track temp: <b>' +
           createToggleUnitsLink(formatTemperature(
               [last_attached_spot.temp,
                getTemperaturePrecision(last_attached_spot)])) + '</b>';
     }
     if ('voltage' in last_attached_spot) {
-      synopsis.innerHTML += '<br>Last voltage: <b>' + formatVoltage(
+      synopsis.innerHTML += '<br>Track voltage: <b>' + formatVoltage(
           [last_attached_spot.voltage,
            getVoltagePrecision(last_attached_spot)]) + '</b>';
     }
     const last_age = createToggleUTCLink(
         formatDuration(new Date(), last_attached_spot.ts));
-    synopsis.innerHTML += `<br><b>(<span id='last_age'>${last_age}` +
+    synopsis.innerHTML += `<br>Track spot age: <b>(<span id='last_age'>${last_age}` +
         `</span> ago)</b>`;
   } else {
     // No markers in the track
@@ -1655,6 +1677,18 @@ function displayTrack() {
       synopsis.innerHTML += `<br><b>(<span id='last_age'>${last_age}` +
           `</span> ago)</b>`;
     }
+  }
+
+  // Show the newest valid GPS fix independently of the accepted historical track.
+  const latest_gps_spot = getLatestValidGpsSpot();
+  if (latest_gps_spot) {
+    const latest_gps_age = createToggleUTCLink(
+        formatDuration(new Date(), latest_gps_spot.ts));
+    synopsis.innerHTML += `<br><b>Latest GPS:</b> ${latest_gps_spot.grid}`;
+    synopsis.innerHTML += `<br>${latest_gps_spot.lat.toFixed(5)}, ` +
+        `${latest_gps_spot.lon.toFixed(5)}`;
+    synopsis.innerHTML += `<br><b>(<span id='latest_gps_age'>${latest_gps_age}` +
+        `</span> ago)</b>`;
   }
 
   displayNextUpdateCountdown();
@@ -2021,9 +2055,12 @@ async function update(incremental_update = false) {
       // Data view is active
     }
 
-    // Recenter the map on first load
-    if (!incremental_update && last_attached_spot) {
-      map.centerOn(last_attached_spot.lat, last_attached_spot.lon);
+    // Recenter on the newest valid GPS fix, even when it is unattached.
+    // Fall back to the end of the accepted historical track if needed.
+    const latest_gps_spot = getLatestValidGpsSpot();
+    const center_spot = latest_gps_spot || last_attached_spot;
+    if (!incremental_update && center_spot) {
+      map.centerOn(center_spot.lat, center_spot.lon);
     }
 
     const now = new Date();
@@ -3245,6 +3282,12 @@ async function start() {
       last_age.innerHTML = createToggleUTCLink(
           formatDuration(new Date(), last_attached_spot.ts));
     }
+    const latest_gps_age = document.getElementById('latest_gps_age');
+    const latest_gps_spot = getLatestValidGpsSpot();
+    if (latest_gps_age && latest_gps_spot) {
+      latest_gps_age.innerHTML = createToggleUTCLink(
+          formatDuration(new Date(), latest_gps_spot.ts));
+    }
   }, 30 * 1000);
 }
 
@@ -3523,20 +3566,21 @@ class LibreMap {
       }
     });
 
+    const latest_gps_spot = getLatestValidGpsSpot();
     const z_order = (f) => f.properties.i +
-        f.properties.is_highlighted * 3000000 +
+        f.properties.is_highlighted * 5000000 +
+        f.properties.is_latest_gps * 4000000 +
         f.properties.is_last * 2000000 +
         f.properties.is_first * 1000000;
 
-    this.map.addSource('markers', {
-      type: 'geojson',
+    this.map.addSource('markers', {      type: 'geojson',
       data: {
         type: 'FeatureCollection',
         features: spots.map((s, i) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-          properties: { i, ...s, is_first: s == first_attached_spot,
-            is_last: s == last_attached_spot,
+          properties: { i, ...s, is_latest_gps: s === latest_gps_spot,
+            is_first: s == first_attached_spot,            is_last: s == last_attached_spot,
             is_highlighted: s == highlighted_spot,
             fill: s == highlighted_spot ? '#ffdd03' :
                 (s == last_attached_spot ? 'red' :
@@ -3556,14 +3600,17 @@ class LibreMap {
       type: 'circle',
       source: 'markers',
       filter: show_unattached_param == null ?
-          ['!=', ['coalesce', ['get', 'is_unattached'], false], true] :
-          ['all'],
-      paint: {
-        'circle-radius': ['get', 'radius'],
-        'circle-color': ['get', 'fill'],
-        'circle-stroke-width': 1,
-        'circle-stroke-color': '#000'
-      }
+          ['any',
+            ['!=', ['coalesce', ['get', 'is_unattached'], false], true],
+            ['==', ['get', 'is_latest_gps'], true]] :
+          ['all'],      paint: {
+        'circle-radius': ['case', ['==', ['get', 'is_latest_gps'], true], 10, ['get', 'radius']],
+        'circle-color': ['case',
+          ['==', ['get', 'is_highlighted'], true], '#ffdd03',
+          ['==', ['get', 'is_latest_gps'], true], '#e53935',
+          ['get', 'fill']],
+        'circle-stroke-width': ['case', ['==', ['get', 'is_latest_gps'], true], 3, 1],
+        'circle-stroke-color': ['case', ['==', ['get', 'is_latest_gps'], true], '#fff', '#000']      }
     });
 
     if (!this.added_marker_listeners) {
