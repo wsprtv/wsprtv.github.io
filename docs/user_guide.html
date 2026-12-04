@@ -148,7 +148,10 @@ the WSPR TV user interface more responsive. The start date normally cannot
 be more than a year before the end date (specified via a URL parameter, see
 below). For historical telemetry, you can specify a start date over a
 year ago by appending the appropriate <code class="notranslate">end_date</code> parameter to the URL.</p>
-<p>The "From:" label (to the right of the start date field) is a link
+<p>For a more precise cutoff, <code class="notranslate">start_date</code> may contain a time field and end
+with a 'Z' suffix for UTC, such as <code class="notranslate">2026-12-01Z</code> or <code class="notranslate">2026-12-01T03</code> or
+<code class="notranslate">2026-12-01T03:00Z</code>.</p>
+<p>The "<strong>From:</strong>" label (to the right of the start date field) is a link
 to the <a href="../tools/history.html">History</a> page.</p>
 <h2 id="url-parameters">URL Parameters</h2>
 <p>Because WSPR TV is optimized for use on mobile devices with small
@@ -161,7 +164,9 @@ format.</p>
 <p><strong>end_date=<code class="notranslate">&lt;YYYY-mm-dd&gt;</code></strong> specifies the end date (up to 23:59:59)
 for a track. <code class="notranslate">end_date</code> defaults to today and cannot be less than
 <code class="notranslate">start_date</code> or more than a year after <code class="notranslate">start_date</code>, unless <code class="notranslate">ate1y</code>
-is also present.</p>
+is also present. <code class="notranslate">end_date</code> may optionally contain a time field and end
+with a 'Z' suffix for UTC, such as <code class="notranslate">2026-12-01Z</code> or <code class="notranslate">2026-12-01T03</code> or
+<code class="notranslate">2026-12-01T03:00Z</code>.</p>
 </li>
 <li>
 <p><strong>ate1y</strong> (abbreviation for "allow tracks exceeding 1 year",

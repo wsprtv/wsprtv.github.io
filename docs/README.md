@@ -146,7 +146,11 @@ be more than a year before the end date (specified via a URL parameter, see
 below). For historical telemetry, you can specify a start date over a 
 year ago by appending the appropriate `end_date` parameter to the URL.
 
-The "From:" label (to the right of the start date field) is a link
+For a more precise cutoff, `start_date` may contain a time field and end
+with a 'Z' suffix for UTC, such as `2026-12-01Z` or `2026-12-01T03` or
+`2026-12-01T03:00Z`.
+
+The "**From:**" label (to the right of the start date field) is a link
 to the [History](../tools/history.html) page.
 
 ## URL Parameters
@@ -160,7 +164,9 @@ format.
 - **end_date=`<YYYY-mm-dd>`** specifies the end date (up to 23:59:59)
 for a track. `end_date` defaults to today and cannot be less than
 `start_date` or more than a year after `start_date`, unless `ate1y`
-is also present.
+is also present. `end_date` may optionally contain a time field and end
+with a 'Z' suffix for UTC, such as `2026-12-01Z` or `2026-12-01T03` or
+`2026-12-01T03:00Z`.
 
 - **ate1y** (abbreviation for "allow tracks exceeding 1 year",
 no value needed) allows tracks to be up to 2 years long. Use this

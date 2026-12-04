@@ -61,6 +61,7 @@ let ct_decoders_param;
 let ct_labels_param;
 let ct_long_labels_param;
 let ct_units_param;
+let ct_dng_param;  // do not graph param
 
 // Other URL parameters
 let units_param;
@@ -103,36 +104,25 @@ const kWSPRBandInfo = {
 const kWSPRPowers = [0, 3, 7, 10, 13, 17, 20, 23, 27, 30, 33, 37, 40,
     43, 47, 50, 53, 57, 60];
 
-// Parses a UTC timestamp string like '2025-07-15 12:00:00' to a Date() object
+// Parses a timestamp string like '2025-07-15 12:00:00Z' to a Date() object
 function parseTimestamp(ts_str) {
-  ts = new Date(Date.parse(ts_str.replace(' ', 'T') + 'Z'));
+  ts = new Date(Date.parse(ts_str.replace(' ', 'T')));
   if (!ts || isNaN(ts.getTime())) return null;
   return ts;
 }
 
 // Parses a string such as '2025-07-13' into a Date object or
 // returns null if the string couldn't be parsed
-function parseDate(date_str, use_utc) {
-  const date_regex = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
-  const match = date_str.match(date_regex);
-  if (!match) return null;
-  const year = parseInt(match[1]);
-  const month = parseInt(match[2]) - 1;  // 0-indexed
-  const day = parseInt(match[3]);
-  if (use_utc) {
-    const date = new Date(Date.UTC(year, month, day));
-    if (date.getUTCFullYear() !== year ||
-        date.getUTCMonth() !== month ||
-        date.getUTCDate() !== day) return null;
-    return date;
-  } else {
-    // Local time
-    const date = new Date(year, month, day);
-    if (date.getFullYear() !== year ||
-        date.getMonth() !== month ||
-        date.getDate() !== day) return null;
-    return date;
+function parseDate(date_str, default_time, use_utc) {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(date_str)) return null;
+  if (date_str.slice(-1).toUpperCase() == 'Z') {
+    date_str = date_str.slice(0, -1);
+    use_utc = true;
   }
+  date_str += (' ' + default_time).slice(
+      Math.min(0, date_str.length - 16) || 100);
+  if (use_utc) date_str += 'Z';
+  return parseTimestamp(date_str);
 }
 
 // Formats a Date() object to a string such as '2025-07-15 12:00'
@@ -245,25 +235,18 @@ function parseParameters() {
       (detail_param == '0' ? 0 : 1);
 
   const start_date = parseDate(
-      document.getElementById('start_date').value, use_utc);
+      document.getElementById('start_date').value, '00:00', use_utc);
   if (!start_date) {
     alert('Start date should be in the YYYY-mm-dd format');
     return null;
   }
 
   const end_date = end_date_param ?
-      parseDate(end_date_param, use_utc) : new Date();
+      parseDate(end_date_param, '23:59', use_utc) :
+      new Date(Date.now() + 86400000);
   if (!end_date) {
     alert('End date should be in the YYYY-mm-dd format');
     return null;
-  }
-
-  if (use_utc) {
-    start_date.setUTCHours(0, 0, 0);
-    end_date.setUTCHours(24, 0,  0);
-  } else {
-    start_date.setHours(0, 0, 0);
-    end_date.setHours(24, 0, 0);
   }
 
   if (start_date >= end_date) {
@@ -511,7 +494,7 @@ async function runTawhiriPrediction() {
 function importWSPRLiveData(data) {
   for (let i = 0; i < data.length; i++) {
     let row = data[i];
-    data[i] = { 'ts': parseTimestamp(row[0]),
+    data[i] = { 'ts': parseTimestamp(row[0] + 'Z'),
                 'cs': row[1], 'grid': row[2], 'power': row[3],
                 'rx': row[4].map(
                     rx => ({ 'cs': rx[0], 'grid': rx[1],
@@ -1171,6 +1154,11 @@ function categorizeSpots() {
       continue;
     }
 
+    if (params.tracker == 'unknown') {
+      last_attached_spot = spot;
+      continue;
+    }
+
     if (last_attached_spot) {
       if (+spot.ts == +last_attached_spot.ts) {
         // This can happen when historical data is resent
@@ -1212,7 +1200,7 @@ function categorizeSpots() {
 
       if (spot.grid.length < 6) {
         // Grid4 spot
-        if (!['zachtek1', 'generic1', 'unknown'].includes(params.tracker) &&
+        if (!['zachtek1', 'generic1'].includes(params.tracker) &&
             ((spot.ts - last_attached_spot.ts) < 2 * 3600 * 1000) &&
             (getSpotDistance(last_attached_spot, spot) < 200000)) {
           // Do not attach grid4 spots unless there are no other spots nearby
@@ -1710,11 +1698,13 @@ function displaySpotInfo(spot, point) {
     spot_info.innerHTML +=
         `<br>TX: ${ts}${tz}`;
   }
+  let num_slots = 0;
   for (let i = 0; spot.slots && i < spot.slots.length; i++) {
     const slot = spot.slots[i];
     if (slot && !slot.is_invalid) {
       spot_info.innerHTML +=
           `<br>${i}: ${slot.cs} ${slot.grid} ${slot.power}`;
+      num_slots++;
     }
   }
   if (spot.is_invalid_gps) {
@@ -1748,9 +1738,10 @@ function displaySpotInfo(spot, point) {
   if (spot.opaque_ct) {
     // Display decoded custom telemetry
     let count = 0;
+    let available_space = window.innerHeight - point.y - num_slots * 16 - 220;
     spot.opaque_ct.forEach((v, i) => {
-      if (count++ < 8) {
-        const [label, long_label, units, formatter] =
+      if (available_space - (++count * 16) >= 0) {
+        const [label, long_label, units, dng, formatter] =
             getCustomTelemetryAttributes(i);
         spot_info.innerHTML += `<br>${label}: ${formatter(v, true)}`
       }
@@ -1933,7 +1924,7 @@ async function updateFromCustomSource() {
 function importTestData(data) {
   for (let i = 0; i < data.length; i++) {
     let row = data[i];
-    row.ts = parseTimestamp(row.ts);
+    row.ts = parseTimestamp(row.ts + 'Z');
     row.rx.sort((r1, r2) => (r1.cs > r2.cs) - (r1.cs < r2.cs));
   }
   return data;
@@ -2117,6 +2108,9 @@ function getCurrentURL() {
     if (ct_units_param) {
       url += '&ct_units=' + encodeURLParameter(ct_units_param);
     }
+    if (ct_dng_param) {
+      url += '&ct_dng=' + encodeURLParameter(ct_dng_param);
+    }
   }
   return url;
 }
@@ -2141,6 +2135,7 @@ function loadProfile(profile) {
   ct_labels_param = null;
   ct_long_labels_param = null;
   ct_units_param = null;
+  ct_dng_param = null;
   if (profile == 10) {
     // Nomad enhanced telemetry
     ct_decoders_param = 'ct,s:2,600:2:0:ts_256:t100,256:t101,20:t102,2:t109,' +
@@ -2185,6 +2180,7 @@ function processSubmission(e, on_load = false) {
       ct_labels_param = null;
       ct_long_labels_param = null;
       ct_units_param = null;
+      ct_dng_param = null;
       params = parseParameters();
     }
   }
@@ -2506,6 +2502,7 @@ function getCustomTelemetryAttributes(i) {
   if (params.ct_spec['units'] && params.ct_spec['units'][i]) {
     units = params.ct_spec['units'][i];
   }
+  const dng = params.ct_spec['dng'] && params.ct_spec['dng'][i] == 1;
   let precision;
   if (params.ct_spec['precisions']) {
     precision = params.ct_spec['precisions'][i];
@@ -2515,7 +2512,7 @@ function getCustomTelemetryAttributes(i) {
     if (units && au) v += units;
     return v;
   };
-  return [label, long_label, units, formatter];
+  return [label, long_label, units, dng, formatter];
 }
 
 function createWSPRViewLink(i) {
@@ -2652,11 +2649,12 @@ function showDataView() {
   }
   for (let i = 0; i < 32; i++) {
     if (supplementary_data[`ct${i}`]) {
-      const [label, long_label, units, formatter] =
+      const [label, long_label, units, dng, formatter] =
           getCustomTelemetryAttributes(i);
       data_fields.push([`ct${i}`,
         { 'label': label, 'long_label': long_label, 'units': units,
-          'formatter': formatter, 'graph': {}, 'is_ct' : true }]);
+          'formatter': formatter, 'graph': dng ? null : {},
+          'is_ct' : true }]);
     }
   }
 
@@ -3088,6 +3086,7 @@ function parseCustomTelemetrySpec() {
   let labels;
   let long_labels;
   let units;
+  let dng;
   if (ct_labels_param) {
     if (!/^[0-9a-z ,#_]+$/i.test(ct_labels_param)) return null;
     labels = ct_labels_param.split(',');
@@ -3103,10 +3102,15 @@ function parseCustomTelemetrySpec() {
     units = ct_units_param.split(',');
     if (!units.every(v => v.length <= 8)) return null;
   }
+  if (ct_dng_param) {
+    if (!/^\d+$/.test(ct_dng_param)) return null;
+    dng = Number(ct_dng_param).toString(2).split('').reverse().map(Number);
+  }
   let spec = { 'decoders': decoders };
   if (labels) spec['labels'] = labels;
   if (long_labels) spec['long_labels'] = long_labels;
   if (units) spec['units'] = units;
+  if (dng) spec['dng'] = dng;
   spec['precisions'] = precisions;
   return spec;
 }
@@ -3175,6 +3179,7 @@ async function start() {
       getURLParameter('et_llabels');
   ct_units_param = getURLParameter('ct_units') ||
       getURLParameter('et_units');
+  ct_dng_param = getURLParameter('ct_dng');
 
   // On mobile devices, allow for a larger click area
   touch_only =

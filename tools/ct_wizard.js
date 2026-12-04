@@ -115,6 +115,17 @@ function addInputField(parent, value = '', width = 30, placeholder = '') {
   return input;
 }
 
+function addCheckbox(parent, checked = false) {
+  const id = seq++;
+  let input = document.createElement('input');
+  input.id = `id${id}`;
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.style.marginRight = '10px';
+  parent.appendChild(input);
+  return input;
+}
+
 function addVerticalSpace(parent, space = 20) {
   let div = document.createElement('div');
   div.style.height = space + 'px';
@@ -203,6 +214,7 @@ function importWSPRTVURL(url) {
       getURLParameter(url, 'et_llabels');
   const units_param = getURLParameter(url, 'ct_units') ||
       getURLParameter(url, 'et_units');
+  const dng_param = getURLParameter(url, 'ct_dng');
 
   mode = 'advanced';
   if (!decoders_param) {
@@ -219,7 +231,7 @@ function importWSPRTVURL(url) {
       for (const filter_spec of filters_spec.split(',')) {
         if (!filter_spec) continue;
         let filter = filter_spec.split(':');
-        const is_temporal = ['ts', 't'].includes(filter[filter.length - 1]);
+        const is_temporal = filter[filter.length - 1] == 'ts';
         if (filter.length == (2 + (is_temporal ? 1 : 0)) &&
             !['ct', 'et', 'et0', 's'].includes(filter[0])) {
           filter.unshift('');
@@ -253,6 +265,9 @@ function importWSPRTVURL(url) {
   }
   if (units_param) {
     spec.units = units_param.split(',');
+  }
+  if (dng_param) {
+    spec.dng = Number(dng_param).toString(2).split('').reverse().map(Number);
   }
   createMessages(spec);
 }
@@ -327,7 +342,8 @@ function createMessage(messages, decoder = null, spec = null) {
         createExtractor(extractors, false, extractor_spec,
             (spec.labels || [])[num_imported_opaque_extractors],
             (spec.long_labels || [])[num_imported_opaque_extractors],
-            (spec.units || [])[num_imported_opaque_extractors]);
+            (spec.units || [])[num_imported_opaque_extractors],
+            (spec.dng || [])[num_imported_opaque_extractors]);
         num_imported_opaque_extractors++;
       }
     }
@@ -355,12 +371,9 @@ function createFilter(parent, filter_spec = null) {
   let s = addSection(parent);
   addLabel(s, 'Type', 'Filter type');
   const filter_type =
-      addSelectMenu(s, ['Regular', 'Temporal', 'TX_SEQ'], null);
+      addSelectMenu(s, ['Regular', 'Temporal'], null);
   if (filter_spec && filter_spec[filter_spec.length - 1] == 'ts') {
     filter_type.value = 1;
-    filter_spec = filter_spec.slice(0, -1);
-  } else if (filter_spec && filter_spec[filter_spec.length - 1] == 't') {
-    filter_type.value = 2;
     filter_spec = filter_spec.slice(0, -1);
   }
   filter_type.onchange = () => {
@@ -408,7 +421,7 @@ function createFilter(parent, filter_spec = null) {
 }
 
 function createExtractor(parent, is_native, extractor_spec = null,
-    label = '', long_label = '', units = '') {
+    label = '', long_label = '', units = '', dng = false) {
   let s = addSection(parent);
   let l = addLabel(s, 'Div',
       'Divisor needed to shift BigNum right for value extraction');
@@ -518,6 +531,13 @@ function createExtractor(parent, is_native, extractor_spec = null,
         'significant: "4 V" vs. "4V".');
     f = addInputField(s, '', 50, 'none');
     f.value = units;
+    l = addLabel(s, 'Graph', 'Show a graph for this field');
+    f = addCheckbox(s);
+    f.checked = !dng;
+    if (mode == 'basic') {
+      l.hidden = true;
+      f.hidden = true;
+    }
   }
   addButton(s, 'Delete', deleteExtractor);
   f = addTextElement(s, 'span', '⬆', 'color: gray; cursor: pointer');
@@ -553,7 +573,7 @@ function updateMessageInfo(message) {
     const fields = [...row.children];
     const is_filter = i < filters.length;
     if (is_filter && fields[1].value == 1) {
-      // Temporal (tx_seq) filters do not effect next_div
+      // Temporal filters do not effect next_div
       continue;
     }
     const div_str = fields[is_filter ? 3 : 1].value;
@@ -815,6 +835,7 @@ function generateURL() {
   let labels = [];
   let long_labels = [];
   let units = [];
+  let dng = [];
   num_opaque_extractors = 0;
   let all_opaque_extractors = [];
   for (const message of document.getElementById('messages').children) {
@@ -864,7 +885,7 @@ function generateURL() {
         if (!is_temporal) {
           next_div = Number(filter[0]) * Number(filter[1]);
         } else {
-          filter.push(filter_fields[1].value == 1 ? 'ts' : 't');
+          filter.push('ts');
         }
       }
       filters.push(filter);
@@ -919,6 +940,8 @@ function generateURL() {
           if (!checkAnnotationField('units', units_field)) return;
           units[num_opaque_extractors] = units_field.value;
         }
+        const dng_field = extractor_fields[15];
+        dng[num_opaque_extractors] = Number(!dng_field.checked);
         num_opaque_extractors++;
       }
     }
@@ -951,14 +974,14 @@ function generateURL() {
     url += 'band=' + encodeURLParameter(band) + '&';
   }
   if (start_date) {
-    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(start_date)) {
+    if (!/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}(?::\d{2})?)?Z?$/.test(start_date)) {
       alert(`Invalid start date: ${start_date}`);
       return;
     }
     url += 'start_date=' + encodeURLParameter(start_date) + '&';
   }
   if (end_date) {
-    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(end_date)) {
+    if (!/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}(?::\d{2})?)?Z?$/.test(end_date)) {
       alert(`Invalid end date: ${end_date}`);
       return;
     }
@@ -979,6 +1002,9 @@ function generateURL() {
   }
   if (units.length) {
     url += 'ct_units=' + encodeURLParameter(units.join(',')) + '&';
+  }
+  if (dng.some(v => v != 0)) {
+    url += 'ct_dng=' + parseInt([...dng].reverse().join(''), 2) + '&';
   }
   if (url.endsWith('&')) url = url.slice(0, -1);  // remove trailing &
   displayURL(url, all_opaque_extractors, labels, long_labels,
