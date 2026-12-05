@@ -488,6 +488,61 @@ async function runTawhiriPrediction() {
   map.displayPrediction(markers, path);
 }
 
+async function runPathPrediction() {
+  map.clearPrediction();
+  const spot = selected_spot;
+  closeSpotInfo();
+
+  const url = 'https://backend.wsprtv.com/predict?' +
+      `lat=${spot.lat}&` +
+      `lon=${spot.lon}&` +
+      `altitude=${spot.altitude}&` +
+      `start_ts=${spot.ts.toISOString()}&num_hours=120`;
+  if (debug > 0) console.log(url);
+  let data;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('HTTP error ' + response.status);
+    data = await response.json();
+  } catch (error) {
+    alert('Unable to fetch the prediction');
+    return;
+  }
+  if (debug > 1) console.log(data);
+  let path = [[[spot.lat, spot.lon]]];
+  let markers = [];
+  const points = data;
+  let last_point = points[0];
+  const now = new Date();
+  let added_current_location = now - spot.ts < 3600 * 1000;
+  for (const [i, p] of points.entries()) {
+    if (new Date(p.ts) - new Date(last_point.ts) < 10 * 60 * 1000) {
+      continue;
+    }
+    const [lat, lon] = [p.lat > 90 ? p.lat - 180 : p.lat,
+                        p.lon > 180 ? p.lon - 360 : p.lon];
+    extendPath(path, lat, lon);
+    const ts = new Date(p.ts);
+    if ((((params.use_utc ? ts.getUTCHours() : ts.getHours()) % 6) == 0 &&
+         ts.getHours() != new Date(last_point.ts).getHours()) ||
+        (!added_current_location && ts > now)) {
+      const dist = getDistance([points[i].lat, points[i].lon],
+          [points[i - 1].lat, points[i - 1].lon]) / 1000;
+      const ts_delta = new Date(points[i].ts) -
+          new Date(points[i - 1].ts);
+      const speed = dist / (ts_delta / 3600000.0);
+      if (!added_current_location && ts > now) {
+        added_current_location = true;
+        markers.push([ts, lat, lon, speed, true]);
+      } else {
+        markers.push([ts, lat, lon, speed, false]);
+      }
+    }
+    last_point = p;
+  }
+  map.displayPrediction(markers, path);
+}
+
 // Imports data from wspr.live for further processing:
 // 1) Names the data members
 // 2) Sorts rx reports by callsign
@@ -1761,7 +1816,7 @@ function displaySpotInfo(spot, point) {
   if (spot == selected_spot && spot.altitude) {
      spot_info.innerHTML += '<br><br>';
      if (Date.now() - spot.ts < 120 * 3600 * 1000) {
-       spot_info.innerHTML += '<a href="#" onclick="runTawhiriPrediction(); ' +
+       spot_info.innerHTML += '<a href="#" onclick="runPathPrediction(); ' +
            'return false" style="color: #81cdff; text-decoration: none;">' +
            'Path Prediction</a><br>';
      }
