@@ -511,7 +511,7 @@ async function runPathPrediction() {
   if (debug > 1) console.log(data);
   let path = [[[spot.lat, spot.lon]]];
   let markers = [];
-  const points = data;
+  const points = data.path;
   let last_point = points[0];
   const now = new Date();
   let added_current_location = now - spot.ts < 3600 * 1000;
