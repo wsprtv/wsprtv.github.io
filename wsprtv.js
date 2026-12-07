@@ -2085,7 +2085,7 @@ function getCurrentURL() {
     url += '&sun_elev=' + encodeURIComponent(sun_elevation_param);
   }
   if (predict_param != null) {
-    url += '&prediction=' + encodeURIComponent(predict_param);
+    url += '&predict=' + encodeURIComponent(predict_param);
   }
   if (!params.profile) {
     if (ct_decoders_param) {
