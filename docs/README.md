@@ -211,6 +211,9 @@ corresponds to the solar elevation. This is useful for estimating when
 a balloon may start or stop transmitting, assuming its location is 
 approximately known. See more [below](#solar-isoline).
 
+- **predict=`<num_hours>`** specifies the maximum number of hours
+for path prediction. Defaults to 120.
+
 The callsign, channel, start date, and band can be specified as URL 
 parameters as well (using `cs`, `ch`, `start_date`, and `band` 
 respectively) and will pre-fill the control panel parameters. Example: 

@@ -240,6 +240,10 @@ td.wspr_cell {
   top: 5px;
 }
 
+.maplibregl-popup {
+  max-width: 320px !important;
+}
+
 .maplibregl-popup-content {
   padding: 4px 10px;
   font-size: 13px;

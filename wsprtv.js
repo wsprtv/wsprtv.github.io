@@ -55,6 +55,7 @@ let detach_noct_param;
 let min_match_param;
 let show_unattached_param;
 let sun_elevation_param;
+let predict_param;
 
 // Custom telemetry URL parameters
 let ct_decoders_param;
@@ -426,78 +427,18 @@ async function runQuery(query) {
   return (await response.json()).data;
 }
 
-async function runTawhiriPrediction() {
-  map.clearPrediction();
-  const spot = selected_spot;
-  closeSpotInfo();
-
-  const url_prefix = (Date.now() - spot.ts < 7 * 3600 * 1000) ?
-      'https://api.v2.sondehub.org/tawhiri' :
-      'https://predict.adamlawson.uk/tawhiri/api/v1';
-  const url = url_prefix + '?profile=float_profile&' +
-      `launch_latitude=${spot.lat}&` +
-      `launch_longitude=${(spot.lon + 360) % 360}&` +
-      `launch_altitude=${spot.altitude - 1}&` +
-      `launch_datetime=${spot.ts.toISOString()}&` +
-      `ascent_rate=0.1&float_altitude=${spot.altitude}&stop_datetime=` +
-      `${new Date(spot.ts.getTime() + 5 * 86400000).toISOString()}&` +
-      `dt=60&output_dt=1200`;
-  if (debug > 0) console.log(url);
-  let data;
-  try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('HTTP error ' + response.status);
-    data = await response.json();
-  } catch (error) {
-    alert('Unable to fetch the prediction');
-    return;
-  }
-  if (debug > 1) console.log(data);
-  let path = [[[spot.lat, spot.lon]]];
-  let markers = [];
-  const points = data.prediction[data.prediction.length - 1].trajectory;
-  let last_point = points[0];
-  const now = new Date();
-  let added_current_location = now - spot.ts < 3600 * 1000;
-  for (const [i, p] of points.entries()) {
-    if (new Date(p.datetime) - new Date(last_point.datetime) <
-            10 * 60 * 1000) {
-      continue;
-    }
-    const [lat, lon] = [p.latitude > 90 ? p.latitude - 180 : p.latitude,
-                        p.longitude > 180 ? p.longitude - 360 : p.longitude];
-    extendPath(path, lat, lon);
-    const ts = new Date(p.datetime);
-    if ((((params.use_utc ? ts.getUTCHours() : ts.getHours()) % 6) == 0 &&
-         ts.getHours() != new Date(last_point.datetime).getHours()) ||
-        (!added_current_location && ts > now)) {
-      const dist = getDistance([points[i].latitude, points[i].longitude],
-          [points[i - 1].latitude, points[i - 1].longitude]) / 1000;
-      const ts_delta = new Date(points[i].datetime) -
-          new Date(points[i - 1].datetime);
-      const speed = dist / (ts_delta / 3600000.0);
-      if (!added_current_location && ts > now) {
-        added_current_location = true;
-        markers.push([ts, lat, lon, speed, true]);
-      } else {
-        markers.push([ts, lat, lon, speed, false]);
-      }
-    }
-    last_point = p;
-  }
-  map.displayPrediction(markers, path);
-}
-
 async function runPathPrediction() {
   map.clearPrediction();
   const spot = selected_spot;
   closeSpotInfo();
 
+  const num_hours = Number(predict_param) || 120;
+
   const url = 'https://backend.wsprtv.com/predict?' +
       `lat=${spot.lat}&` +
       `lon=${spot.lon}&` +
       `altitude=${spot.altitude}&` +
-      `start_ts=${spot.ts.toISOString()}&num_hours=120`;
+      `start_ts=${spot.ts.toISOString()}&num_hours=${num_hours}`;
   if (debug > 0) console.log(url);
   let data;
   try {
@@ -516,9 +457,6 @@ async function runPathPrediction() {
   const now = new Date();
   let added_current_location = now - spot.ts < 3600 * 1000;
   for (const [i, p] of points.entries()) {
-    if (new Date(p.ts) - new Date(last_point.ts) < 10 * 60 * 1000) {
-      continue;
-    }
     const [lat, lon] = [p.lat > 90 ? p.lat - 180 : p.lat,
                         p.lon > 180 ? p.lon - 360 : p.lon];
     extendPath(path, lat, lon);
@@ -526,21 +464,16 @@ async function runPathPrediction() {
     if ((((params.use_utc ? ts.getUTCHours() : ts.getHours()) % 6) == 0 &&
          ts.getHours() != new Date(last_point.ts).getHours()) ||
         (!added_current_location && ts > now)) {
-      const dist = getDistance([points[i].lat, points[i].lon],
-          [points[i - 1].lat, points[i - 1].lon]) / 1000;
-      const ts_delta = new Date(points[i].ts) -
-          new Date(points[i - 1].ts);
-      const speed = dist / (ts_delta / 3600000.0);
-      if (!added_current_location && ts > now) {
+      if (!added_current_location && ts >= now) {
         added_current_location = true;
-        markers.push([ts, lat, lon, speed, true]);
+        markers.push([ts, lat, lon, p.altitude, p.speed, true]);
       } else {
-        markers.push([ts, lat, lon, speed, false]);
+        markers.push([ts, lat, lon, p.altitude, p.speed, false]);
       }
     }
     last_point = p;
   }
-  map.displayPrediction(markers, path);
+  map.displayPathPrediction(markers, path);
 }
 
 // Imports data from wspr.live for further processing:
@@ -1815,7 +1748,8 @@ function displaySpotInfo(spot, point) {
 
   if (spot == selected_spot && spot.altitude) {
      spot_info.innerHTML += '<br><br>';
-     if (Date.now() - spot.ts < 120 * 3600 * 1000) {
+     if (Date.now() - spot.ts < 240 * 3600 * 1000 &&
+         spot.altitude > 9000 && spot.altitude < 20000) {
        spot_info.innerHTML += '<a href="#" onclick="runPathPrediction(); ' +
            'return false" style="color: #81cdff; text-decoration: none;">' +
            'Path Prediction</a><br>';
@@ -2149,6 +2083,9 @@ function getCurrentURL() {
   }
   if (sun_elevation_param != null) {
     url += '&sun_elev=' + encodeURIComponent(sun_elevation_param);
+  }
+  if (predict_param != null) {
+    url += '&prediction=' + encodeURIComponent(predict_param);
   }
   if (!params.profile) {
     if (ct_decoders_param) {
@@ -3226,6 +3163,7 @@ async function start() {
   detail_param = getURLParameter('detail');
   sun_elevation_param =
       getURLParameter('sun_el') || getURLParameter('sun_elev');
+  predict_param = getURLParameter('predict');
   ct_decoders_param = getURLParameter('ct_dec') ||
       getURLParameter('et_dec');
   ct_labels_param = getURLParameter('ct_labels') ||
@@ -3635,7 +3573,7 @@ class LibreMap {
     }
   }
 
-  displayPrediction(markers, path) {
+  displayPathPrediction(markers, path) {
     const z_order = (f) => f.properties.i + f.properties.is_current * 1000000;
     this.map.addSource('pred_markers', {
       type: 'geojson',
@@ -3644,8 +3582,8 @@ class LibreMap {
         features: markers.map((s, i) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [s[2], s[1]] },
-          properties: { i, is_current: s[4],
-            radius: s[4] ? 7 : (((params.use_utc ? s[0].getUTCHours() :
+          properties: { i, is_current: s[5],
+            radius: s[5] ? 7 : (((params.use_utc ? s[0].getUTCHours() :
                 s[0].getHours()) == 0) ? 6 : 4) },
         })).sort((x, y) => z_order(x) - z_order(y))
       }
@@ -3699,12 +3637,13 @@ class LibreMap {
     }
 
     this.onPredMarkerMousemove = (e) => {
-      const [ts, lat, lon, speed, is_current] =
+      const [ts, lat, lon, altitude, speed, is_current] =
           markers[e.features[0].properties.i];
       const sun_elevation = getSunElevation(ts, lat, lon);
       const ts_suffix = params.use_utc ? ':00 UTC | ' : ':00 | ';
       const label = (is_current ? 'Now | ' :
           (formatTimestamp(ts).slice(0, 13) + ts_suffix)) +
+          formatAltitude([altitude, params.units ? 0 : 2]) + ' | ' +
           formatSpeed([speed, 0]) + ' | ' + sun_elevation + '&deg;';
       this.pred_tooltip.setLngLat([lon, lat])
           .setHTML(`<div>${label}</div>`).addTo(this.map);
